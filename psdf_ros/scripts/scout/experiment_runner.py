@@ -290,7 +290,10 @@ class ExperimentRunner:
             time.sleep(0.05)
 
     def start_navigation(self, planner, run_id):
-        args = ["planner:=" + planner, "run_id:=" + run_id,
+        # The parent launch owns localization and RViz. Only the runner may
+        # forward trial commands to the simulator while the command gate is open.
+        args = ["controller_only:=true", "cmd_vel_topic:=/experiment/controller_cmd_vel",
+                "planner:=" + planner, "run_id:=" + run_id,
                 "config_dir:=" + self.config_dir,
                 "odom_topic:=" + self.odom_topic,
                 "goal_xy_tolerance:=" + str(self.limits["goal_xy_tolerance"]),

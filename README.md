@@ -54,13 +54,17 @@ Run `source ~/psdf_ws/devel/setup.bash` in each ROS terminal.
 
 ![Scout Mini navigating two corridors and a cluttered obstacle field](psdf_ros/assets/figures/narrow_corridor.png)
 
-Install Gazebo Classic and the [Scout Mini simulation packages](https://github.com/agilexrobotics/ugv_gazebo_sim) with `spawn_scout_mini.launch`. Run one trial per [route](psdf_ros/config/scout/experiment_tasks.yaml) using Gazebo odometry.
+Install Gazebo Classic and the [Scout Mini simulation packages](https://github.com/agilexrobotics/ugv_gazebo_sim) with `spawn_scout_mini.launch`. Start Gazebo first. Once the Scout has spawned, start navigation in a second terminal.
 
 ```bash
-roslaunch psdf_ros experiment_autorun.launch trials:=1 use_amcl:=false
+# Terminal 1
+roslaunch psdf_ros scout_gazebo.launch
+
+# Terminal 2
+roslaunch psdf_ros experiment_navigation.launch
 ```
 
-Results are saved in `psdf_ros/experiments/<session>/summary.csv`.
+Select a goal with **2D Nav Goal** in RViz. To run the [three routes](psdf_ros/config/scout/experiment_tasks.yaml) automatically, append `autorun:=true` to the second command. Results are saved in `psdf_ros/experiments/<session>/summary.csv`.
 
 ### Autonomous Parking in CARLA
 

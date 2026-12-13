@@ -3,11 +3,11 @@
 
     <arg name="robot_namespace" default=""/>
     <arg name="world_name" default="$(find psdf_ros)/assets/worlds/corridor_world.world"/>
-    <arg name="use_rviz" default="false" />
-    <arg name="x" default="0.0" />
-    <arg name="y" default="0.0" />
+    <!-- Start at pose A in config/scout/experiment_tasks.yaml. -->
+    <arg name="x" default="1.890" />
+    <arg name="y" default="-0.0459" />
     <arg name="z" default="0.01" />
-    <arg name="yaw" default="0.0" />
+    <arg name="yaw" default="-0.2" />
     <include file="$(find gazebo_ros)/launch/empty_world.launch">
         <arg name="world_name" value="$(arg world_name)"/>
         <arg name="paused" value="false"/>
@@ -71,11 +71,4 @@
         <param name="~outlier_dist" value="0.06" />
         <param name="~min_line_points" value="10" />
     </node>
-
-     <!-- 6. Visualization -->
-    <group if="$(arg use_rviz)">
-        <node name="rviz" pkg="rviz" type="rviz"
-              args="-d $(find psdf_ros)/rviz/psdf_navigation.rviz"
-              output="screen" />
-    </group>
 </launch>
