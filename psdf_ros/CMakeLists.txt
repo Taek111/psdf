@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.0.2)
+project(psdf_ros)
+
+find_package(catkin REQUIRED COMPONENTS
+  message_generation
+  angles costmap_2d geometry_msgs nav_core nav_msgs pluginlib roscpp std_msgs tf2 tf2_geometry_msgs tf2_ros
+)
+catkin_python_setup()
+
+add_message_files(FILES EdgeSegment.msg EdgeCluster.msg EdgeClusters.msg)
+add_service_files(FILES PsdfMpc.srv)
+generate_messages(DEPENDENCIES geometry_msgs nav_msgs std_msgs)
+
+catkin_package(
+  INCLUDE_DIRS include
+  LIBRARIES psdf_ros_local_planner
+  CATKIN_DEPENDS message_runtime
+    angles costmap_2d geometry_msgs nav_core nav_msgs pluginlib roscpp std_msgs tf2 tf2_geometry_msgs tf2_ros
+)
+
+add_library(psdf_ros_local_planner SHARED src/psdf_local_planner.cpp)
+target_include_directories(psdf_ros_local_planner PRIVATE include ${catkin_INCLUDE_DIRS})
+add_dependencies(psdf_ros_local_planner ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
+target_link_libraries(psdf_ros_local_planner ${catkin_LIBRARIES})
+
+catkin_install_python(PROGRAMS
+  src/psdf_ros_node.py
+  scripts/scout/line_segments_to_obstacles.py
+  scripts/scout/odom_to_tf.py
+  scripts/scout/respawn_scout.py
+  scripts/scout/experiment_runner.py
+  scripts/scout/rda_mpc_service.py
+  scripts/carla/carla_obstacle_detector.py
+  scripts/carla/carla_localization.py
+  scripts/carla/carla_map_generation.py
+  scripts/carla/carla_cruise_controller.py
+  scripts/carla/twist_to_ackermann.py
+  scripts/carla/parking_position.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
+install(TARGETS psdf_ros_local_planner LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION})
+install(DIRECTORY include/${PROJECT_NAME}/ DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION})
+install(FILES psdf_local_planner_plugin.xml DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
+install(DIRECTORY config launch rviz assets DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})

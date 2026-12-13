@@ -1,0 +1,36 @@
+# Python environments and build products
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+.env
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+
+# catkin, acados and ROS runtime files
+build/
+devel/
+install/
+logs/
+.catkin_tools/
+c_generated_code*/
+acados_ocp*.json
+*.so
+*.o
+*.bag
+*.log
+core.[0-9]*
+
+# Local results may contain absolute paths and run metadata
+data/
+/psdf_mpc/figures/
+animations/
+benchmark_runs/
+experiments/
+results/
+*.csv
+*.npz
+*.mp4

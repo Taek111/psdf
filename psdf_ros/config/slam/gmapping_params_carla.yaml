@@ -1,0 +1,55 @@
+# CARLA Sedan Gmapping Parameters
+# Baseline: Ackermann car (≈4.6m x 1.9m), 360° 2D LaserScan (from pointcloud_to_laserscan)
+
+# Map update interval in seconds
+map_update_interval: 1.0
+
+# Maximum range used for matching
+maxUrange: 35.0
+
+# Scan matching variance and kernel
+sigma: 0.05
+kernelSize: 1
+
+# Scan matching search steps
+lstep: 0.10          # [m]
+astep: 0.10          # [rad]
+iterations: 7
+lsigma: 0.08
+ogain: 3.0
+
+# Number of beams skipped between readings
+lskip: 1
+
+# Minimum acceptable match score
+minimumScore: 40
+
+# Odometry noise
+srr: 0.02   # m/m
+srt: 0.02   # m/rad
+str: 0.02   # rad/m
+stt: 0.02   # rad/rad
+
+# Thresholds for processing the next scan
+linearUpdate: 0.30   # [m]
+angularUpdate: 0.07  # [rad]
+temporalUpdate: 0.25 # [s]
+
+# Particle filter
+resampleThreshold: 0.4
+particles: 60
+
+# Map bounds in meters
+xmin: -100.0
+ymin: -100.0
+xmax:  100.0
+ymax:  100.0
+
+# Map resolution
+delta: 0.05
+
+# Likelihood sampling ranges and steps
+llsamplerange: 0.05   # [m]
+llsamplestep: 0.05
+lasamplerange: 0.025  # [rad]
+lasamplestep: 0.025

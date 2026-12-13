@@ -1,0 +1,22 @@
+# Global costmap parameters for move_base
+# Used for global path planning
+
+# NOTE: This file is loaded into the move_base private namespace with ns="global_costmap"
+# so keys here configure ~global_costmap/* directly without wiping plugin definitions.
+global_costmap:
+  global_frame: map
+  robot_base_frame: ego_vehicle_base
+  update_frequency: 1.0
+  publish_frequency: 0.5
+  rolling_window: true
+  static_map: false        # Update the rolling window from the configured layers.
+  width: 100.0             # Window width in meters
+  height: 100.0
+  transform_tolerance: 0.5
+
+
+  # Inflation layer parameters
+  inflation_layer:
+    enabled: true
+    cost_scaling_factor: 3.0
+    inflation_radius: 1.0

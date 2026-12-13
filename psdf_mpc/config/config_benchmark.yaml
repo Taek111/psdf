@@ -1,0 +1,39 @@
+# One seeded run per map. Change the count with --trials.
+trials: 1
+defaults:
+  simulation_time: 60.0
+  generate_animation: false
+  generate_plots: false
+rectangle_geometry:
+  length: 0.150
+  width: 0.080
+localization_error:
+  enabled: false
+trial_failure_criteria:
+  enabled: true
+  movement_window_sec: 4.0
+  movement_threshold: 0.03
+  max_consecutive_solver_failures: 20
+start_perturbation:
+  enabled: true
+  seed: 0
+  position_std: 0.05
+  heading_std_deg: 5.729577951308233  # 0.10 rad
+  max_sigma: 3.0
+  min_clearance: 0.010
+  max_attempts: 1000
+benchmark_logging:
+  enabled: true
+psdf:
+  device: cpu
+  use_cuda_graph: false
+  use_debug: false
+gjk:
+  use_debug: false
+obca:
+  use_debug: false
+dcbf:
+  use_debug: false
+test_configs:
+  - {maze_type: maze, robot_shape: rectangle, optimizer_type: psdf}
+  - {maze_type: oblique_maze, robot_shape: rectangle, optimizer_type: psdf}

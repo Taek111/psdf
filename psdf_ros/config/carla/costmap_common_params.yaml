@@ -1,0 +1,43 @@
+# Common costmap parameters for both global and local costmaps
+# Used by move_base for navigation planning
+global_frame: map
+robot_base_frame: ego_vehicle_base
+# Obstacle layer
+footprint: [[-1.5, -1.0815], [3.8985, -1.0815], [3.8985, 1.0815], [-1.5, 1.0815]]
+footprint_padding: 0.2
+# Map type and resolution
+map_type: costmap
+transform_tolerance: 0.2
+
+# Plugin configuration
+plugins:
+  - {name: static_layer, type: "costmap_2d::StaticLayer"}
+  - {name: obstacle_layer, type: "costmap_2d::ObstacleLayer"}
+  - {name: inflation_layer, type: "costmap_2d::InflationLayer"}
+
+# Static layer parameters
+static_layer:
+  enabled: true
+  map_topic: "/map"
+
+# Obstacle layer parameters
+obstacle_layer:
+  enabled: true
+  obstacle_range: 50.0
+  raytrace_range: 100.0
+  observation_sources: scan
+  footprint_clearing_enabled: true
+  scan:
+    data_type: LaserScan
+    topic: /scan
+    marking: true
+    clearing: true
+    min_obstacle_height: 0.05
+    max_obstacle_height: 2.0
+    inf_is_valid: false
+
+# Inflation layer parameters
+  inflation_layer:
+    enabled: true
+    cost_scaling_factor: 3.0
+    inflation_radius: 1.0
