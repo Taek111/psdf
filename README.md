@@ -60,11 +60,22 @@ Install Gazebo Classic and the [Scout Mini simulation packages](https://github.c
 # Terminal 1
 roslaunch psdf_ros scout_gazebo.launch
 
-# Terminal 2
-roslaunch psdf_ros experiment_navigation.launch
+# Terminal 2 — choose one local planner
+roslaunch psdf_ros experiment_navigation.launch planner:=psdf  # default
+roslaunch psdf_ros experiment_navigation.launch planner:=teb
+roslaunch psdf_ros experiment_navigation.launch planner:=rda
 ```
 
-Select a goal with **2D Nav Goal** in RViz. To run the [three routes](psdf_ros/config/scout/experiment_tasks.yaml) automatically, append `autorun:=true` to the second command. Results are saved in `psdf_ros/experiments/<session>/summary.csv`.
+Select a goal with **2D Nav Goal** in RViz. To switch planners, stop navigation with Ctrl+C in Terminal 2 and keep Gazebo running.
+
+**Automated trials** use the `planners` list in [experiment_tasks.yaml](psdf_ros/config/scout/experiment_tasks.yaml). The default is `[psdf]`. To compare all three, set `planners: [psdf, teb, rda]` and run this in Terminal 2 after stopping manual navigation.
+
+```bash
+roslaunch psdf_ros experiment_navigation.launch autorun:=true
+```
+
+TEB and RDA require their respective packages and `costmap_converter`. Automated TEB trials also require solver timing instrumentation.
+Results are saved in `psdf_ros/experiments/<session>/summary.csv`.
 
 ### Autonomous Parking in CARLA
 
