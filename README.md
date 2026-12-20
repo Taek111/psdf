@@ -54,7 +54,7 @@ rosdep install --from-paths psdf_ros --ignore-src --rosdistro=noetic --skip-keys
 | Scout Mini in Gazebo | [scout_description, scout_control, scout_gazebo_sim](https://github.com/agilexrobotics/ugv_gazebo_sim/tree/master/scout) |
 | Scout Mini with RDA | [RDA-planner](https://github.com/hanruihua/RDA-planner), [rda_ros](https://github.com/hanruihua/rda_ros) |
 | CARLA parking | [CARLA 0.9.15](https://github.com/carla-simulator/carla/releases/tag/0.9.15), [Python API](https://pypi.org/project/carla/0.9.15/), [carla_ros_bridge, carla_spawn_objects](https://github.com/carla-simulator/ros-bridge) |
-| [CARLA global planner](psdf_ros/launch/carla/carla_navigation.launch) | `hybrid_a_star/HybridAstarGlobalPlanner` |
+| CARLA global planner | `hybrid_a_star/HybridAstarGlobalPlanner` |
 
 ### Scout Mini Navigation in Gazebo
 
