@@ -2,7 +2,7 @@ robot_info:
   max_speed: [0.6,1.0]
   max_acce: [1.0,  1.0]
   length: 0.6
-  width: 0.66
+  width: 0.64
   wheelbase: 0
   dynamics: diff
   cone_type: Rpositive

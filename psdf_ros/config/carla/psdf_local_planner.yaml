@@ -3,11 +3,12 @@ vehicle_model: "ackermann"
 # Parameters for PSDF-MPC local planner (unified from launch)
 horizon: 15
 dt: 0.1
+trust_region_stages: 5  # Future poses with state bounds and PSDF tightening
 # Target spacing [m] between reference points used by MPC
 ref_ds: 0.3
 
 # Costs
-Q: [5.0, 5.0, 1.0] # [v, ω, v̇]
+Q: [5.0, 5.0, 1.0] # [x, y, yaw]
 R: [1.0, 1.0]
 terminal_weight: 0.2
 
@@ -21,6 +22,8 @@ steering_max: 0.6
 
 
 # Obstacle/PSDF parameters
+# auto uses C++ CUDA Graph with mapped pinned I/O on supported GPUs.
+psdf_backend: auto  # auto, cuda, torch, psdf_cpu, gjk_epa_cpu
 max_clusters: 60
 max_edges_per_cluster: 4
 obstacle_topic: "/obstacles"

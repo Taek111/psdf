@@ -3,9 +3,6 @@
   <arg name="role_name" default="ego_vehicle" />
 
   <!-- Twist → AckermannDrive bridge -->
-  <!-- <include file="$(find carla_twist_to_control)/launch/carla_twist_to_control.launch">
-    <arg name="role_name" value="$(arg role_name)" />
-  </include> -->
   <node name="twist_to_ackermann" pkg="psdf_ros" type="twist_to_ackermann.py" output="screen">
     <param name="role_name" value="$(arg role_name)" />
     <param name="speed_scale" value="1.0" />

@@ -42,7 +42,7 @@ TebLocalPlannerROS:
   # Polygon for TEB collision checks
   footprint_model:
     type: "polygon"               # point, circle, line, two_circles, polygon
-    vertices: [[0.30, 0.29], [0.30, -0.29], [-0.30, -0.29], [-0.30, 0.29]]
+    vertices: [[0.30, 0.32], [0.30, -0.32], [-0.30, -0.32], [-0.30, 0.32]]
 
   # Permit reverse initialization in tight spaces.
   allow_init_with_backwards_motion: true

@@ -11,6 +11,7 @@ from control import (
     DEFAULT_OPTIMIZER_TYPE,
     SUPPORTED_OPTIMIZER_TYPES,
 )
+from sim.connected_mazes import CONNECTED_MAZES
 from sim.simulation_mpc import simulation_mpc
 from sim.start_perturbation import resolve_start_perturbation
 from sim.trial_metrics import TrialMetricsRecorder, collect_successful_solver_steps
@@ -381,7 +382,7 @@ def run_trial_batch(args: argparse.Namespace, config: Optional[dict] = None) -> 
     for index, test_config in enumerate(test_configs, 1):
         run_args = argparse.Namespace(**vars(args))
         for key, default in (
-            ("maze_type", "maze"),
+            ("maze_type", "maze_15"),
             ("robot_shape", "rectangle"),
             ("optimizer_type", DEFAULT_OPTIMIZER_TYPE),
             ("dynamics_type", "differential_drive"),
@@ -498,7 +499,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--results-dir", default=None,
         help="Directory for trial CSVs and raw runs (default: data/trials_<timestamp>)",
     )
-    parser.add_argument("--maze-type", default="maze", choices=("maze", "oblique_maze", "straight_corridor", "s_path", "parking"), help="Environment for --single")
+    parser.add_argument(
+        "--maze-type", default="maze_15",
+        choices=("maze_15", "oblique_maze_15", *CONNECTED_MAZES, "straight_corridor", "s_path", "parking"),
+        help="Environment for --single",
+    )
     parser.add_argument("--robot-shape", default="rectangle", choices=("rectangle", "pentagon", "triangle"), help="Footprint for --single")
     parser.add_argument(
         "--optimizer-type",
@@ -514,14 +519,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--device", choices=("cpu", "cuda"), default=None,
         help="Override the PSDF query backend. CUDA also enables graph replay.",
     )
-    parser.add_argument(
-        "--use-debug", action=argparse.BooleanOptionalAction, default=None,
-        help="Record controller diagnostics and signed-distance profiles",
-    )
-    parser.add_argument(
-        "--perturb-start", action=argparse.BooleanOptionalAction, default=None,
-        help="Enable Gaussian start-pose perturbation; --no-perturb-start disables it (default from YAML)",
-    )
+    # ROS Noetic's Python 3.8 predates argparse.BooleanOptionalAction.
+    for option, description in (
+        ("use-debug", "Record controller diagnostics and signed-distance profiles"),
+        ("perturb-start", "Enable Gaussian start-pose perturbation"),
+    ):
+        group = parser.add_mutually_exclusive_group()
+        group.add_argument(f"--{option}", action="store_true", default=None, help=description)
+        group.add_argument(f"--no-{option}", dest=option.replace("-", "_"), action="store_false")
     parser.add_argument(
         "--start-seed", type=int, default=None,
         help="Nonnegative trial seed; reuse across optimizers, change between trials (default from YAML)",

@@ -32,7 +32,6 @@ private:
   bool initialized_;
   bool service_availiable_;
   bool goal_reached_;
-  std::string name_;
 
   ros::NodeHandle nh_;
   ros::ServiceClient mpc_client_;
@@ -43,7 +42,6 @@ private:
 
   std::vector<geometry_msgs::PoseStamped> global_plan_;
   geometry_msgs::Twist current_vel_;
-  ros::Time last_set_plan_time_;
 
   // Parameters
   std::string service_name_;

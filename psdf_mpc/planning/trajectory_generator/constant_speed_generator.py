@@ -2,29 +2,28 @@ import numpy as np
 
 
 class ConstantSpeedTrajectoryGenerator:
-    # TODO: Refactor this class to make it light-weight.
-    # TODO: Create base class for this local planner
-    def __init__(self, *, hold_terminal_heading=False):
-        # TODO: wrap params
+    def __init__(self, *, hold_terminal_heading=False, unwrap_heading=False):
         self._global_path_index = 0
-        # TODO: number of waypoints shall equal to length of global path
         self._num_waypoint = None
-        # local path
         self._reference_speed = 0.1
         self._num_horizon = 20
         self._local_path_timestep = 0.1
         self._local_trajectory = None
         self._proj_dist_buffer = 0.05
         self._hold_terminal_heading = hold_terminal_heading
+        self._unwrap_heading = unwrap_heading
 
     def generate_trajectory(self, system, global_path):
-        # TODO: move initialization of _num_waypoint and _global_path to constructor
         if self._num_waypoint is None:
             self._global_path = global_path
             self._num_waypoint = global_path.shape[0]
         pos = system._state._x[0:2]
-        # TODO: pass _global_path as a reference
-        return self.generate_trajectory_internal(pos, self._global_path)
+        trajectory = self.generate_trajectory_internal(pos, self._global_path)
+        if self._unwrap_heading:
+            # Westbound segments can straddle -pi/+pi. Keep the heading
+            # reference continuous with the robot's current yaw for MPC.
+            trajectory[:, 2] = np.unwrap(np.r_[system._state._x[2], trajectory[:, 2]])[1:]
+        return trajectory
 
     def generate_trajectory_internal(self, pos, global_path):
         local_index = self._global_path_index
@@ -42,7 +41,6 @@ class ConstantSpeedTrajectoryGenerator:
             self._global_path_index += 1
             return self.generate_trajectory_internal(pos, global_path)
 
-        # TODO: make the if statement optional
         if proj_dist <= 0.0:
             proj_dist = 0.0
 
@@ -61,7 +59,6 @@ class ConstantSpeedTrajectoryGenerator:
                 np.interp(t_s, curv_time, trunc_path[:, 1]),
             ]
         ).T
-        path_vel = self._reference_speed * np.ones((self._num_horizon, 1))
         path_head = np.arctan2(curv_vec[path_idx, 1], curv_vec[path_idx, 0]).reshape(self._num_horizon, 1)
         # The padded final segment has no direction of its own.
         terminal = path_idx == len(curv_vec) - 1
@@ -70,8 +67,6 @@ class ConstantSpeedTrajectoryGenerator:
             if len(earlier_points):
                 dx, dy = global_path[-1] - earlier_points[-1]
                 path_head[terminal, 0] = np.arctan2(dy, dx)
-        # self._local_trajectory = np.hstack([path, path_vel, path_head])
-        # For rturn states
         self._local_trajectory = np.hstack([path, path_head])
         return self._local_trajectory
 

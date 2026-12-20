@@ -3,7 +3,6 @@ import math
 import os
 import csv
 import json
-import time
 from pathlib import Path
 
 try:
@@ -47,6 +46,7 @@ from planning.trajectory_generator.constant_speed_generator import (
     ConstantSpeedTrajectoryGenerator,
 )
 from sim.simulation import Robot, SingleAgentSimulation
+from sim.connected_mazes import CONNECTED_MAZES, MAZE_UNIT, connect_courses
 from sim.start_perturbation import sample_start_pose
 
 
@@ -491,15 +491,7 @@ class simulation_mpc:
         local_traj_indexes=[],
         maze_type=None,
     ):
-        # TODO: make this plotting function general applicable to different systems
-        if maze_type == "maze":
-            fig, ax = plt.subplots(figsize=(8.3, 5.0))
-        elif maze_type == "oblique_maze":
-            fig, ax = plt.subplots(figsize=(6.7, 5.0))
-        elif maze_type == "straight_corridor":
-            fig, ax = plt.subplots(figsize=(9.0, 3.5))
-        else:
-            fig, ax = plt.subplots(figsize=(8.0, 6.0))
+        fig, ax = self._create_metric_figure(maze_type)
 
         global_paths = getattr(getattr(simulation._robot, "_global_planner_logger", None), "_paths", [])
         global_path = global_paths[0] if global_paths else None
@@ -569,9 +561,11 @@ class simulation_mpc:
         plt.close(fig)
 
     def _create_metric_figure(self, maze_type=None):
-        if maze_type == "maze":
+        if maze_type in CONNECTED_MAZES:
+            return plt.subplots(figsize=(5.0, 8.0))
+        if maze_type == "maze_15":
             return plt.subplots(figsize=(8.3, 5.0))
-        if maze_type == "oblique_maze":
+        if maze_type == "oblique_maze_15":
             return plt.subplots(figsize=(6.7, 5.0))
         if maze_type == "straight_corridor":
             return plt.subplots(figsize=(9.0, 3.5))
@@ -935,15 +929,7 @@ class simulation_mpc:
         optimized_trajs = getattr(getattr(robot, "_controller_logger", None), "_xtrajs", [])
         logged_detected_caps = self.detected_obstacles_logger
 
-        # Set figure size based on maze type
-        if maze_type == "maze":
-            fig, ax = plt.subplots(figsize=(8.3, 5.0))
-        elif maze_type == "oblique_maze":
-            fig, ax = plt.subplots(figsize=(6.7, 5.0))
-        elif maze_type == "straight_corridor":
-            fig, ax = plt.subplots(figsize=(9.0, 3.5))
-        else:
-            fig, ax = plt.subplots(figsize=(8.0, 6.0))
+        fig, ax = self._create_metric_figure(maze_type)
 
         # Plot static elements once
         global_paths = getattr(getattr(robot, "_global_planner_logger", None), "_paths", [])
@@ -999,9 +985,14 @@ class simulation_mpc:
                     ax.add_patch(patch)
                     detected_obstacle_patches.append(patch)
 
-        # Match the legacy view window used in the old animation.
+        # Keep all three courses visible even on an interrupted run.
         x_sources = [closedloop_traj[:, 0]]
         y_sources = [closedloop_traj[:, 1]]
+        if maze_type in CONNECTED_MAZES:
+            for obstacle in simulation._obstacles:
+                vertices = obstacle.get_ccw_vertices()
+                x_sources.append(vertices[:, 0])
+                y_sources.append(vertices[:, 1])
         if global_path is not None:
             x_sources.append(global_path[:, 0])
             y_sources.append(global_path[:, 1])
@@ -1283,7 +1274,7 @@ class simulation_mpc:
         Run MPC test with specified optimizer and dynamics.
 
         Args:
-            maze_type: Type of maze environment ("s_path", "straight_corridor", "maze", "oblique_maze", "parking")
+            maze_type: Environment name, including "maze_50" and "oblique_maze_50".
             robot_shape: Shape of robot ("rectangle", "pentagon", "triangle", "lshape")
             optimizer_type: One of psdf, gjk, obca, dcbf.
             dynamics_type: Type of dynamics ("differential_drive")
@@ -1417,13 +1408,7 @@ class simulation_mpc:
                 f"attempts={info['attempts']}\nStart pose saved to {metadata_path}"
             )
 
-        # Create dynamics based on dynamics_type
-        if dynamics_type == "differential_drive":
-            dynamics = DifferentialDriveDynamics()
-        else:
-            # Add other dynamics types here as needed
-            dynamics = DifferentialDriveDynamics()  # Default fallback
-
+        dynamics = DifferentialDriveDynamics()
         system_state = DifferentialDriveStates(x=np.block(start_pos))
         if localization_error_model is not None:
             robot_system = LocalizedDifferentialDriveSystem(
@@ -1443,7 +1428,9 @@ class simulation_mpc:
 
         if maze_type == "parking":
             global_path_margin = 0.02
-        elif maze_type in ("maze", "oblique_maze", "straight_corridor"):
+        elif maze_type in CONNECTED_MAZES:
+            global_path_margin = 0.04 if maze_type == "oblique_maze_50" else 0.03
+        elif maze_type in ("maze_15", "oblique_maze_15", "straight_corridor"):
             global_path_margin = 0.03
         else:
             global_path_margin = 0.05
@@ -1466,7 +1453,8 @@ class simulation_mpc:
             self.robot.set_global_planner(AstarLoSPathGenerator(grid, quad=False, margin=global_path_margin))
         local_reference = self._get_config_block(config, "local_reference")
         self.robot.set_local_planner(ConstantSpeedTrajectoryGenerator(
-            hold_terminal_heading=local_reference.get("hold_terminal_heading", False),
+            hold_terminal_heading=local_reference.get("hold_terminal_heading", maze_type == "oblique_maze_50"),
+            unwrap_heading=maze_type in CONNECTED_MAZES,
         ))
 
         # Set up optimizer and controller based on optimizer_type
@@ -1483,6 +1471,15 @@ class simulation_mpc:
             from control.psdf_optimizer import PSDFOptimizer, PSDFOptimizerParam
 
             opt_param = PSDFOptimizerParam()
+            overrides = self._get_config_block(config, optimizer_type)
+            if maze_type in CONNECTED_MAZES or maze_type in CONNECTED_MAZES.values():
+                # All four mazes keep the same walls throughout the run.
+                opt_param.static_obstacles = True
+                opt_param.K_max = len(obstacles)
+                opt_param.E_max = max(len(o.get_ccw_vertices()) for o in obstacles)
+                if maze_type in CONNECTED_MAZES:
+                    # Base-map limits must not truncate a connected course.
+                    overrides = {k: v for k, v in overrides.items() if k not in ("K_max", "E_max")}
 
             # Configure PSDF detection parameters from config if available
             if config and 'psdf_detection' in config:
@@ -1501,9 +1498,7 @@ class simulation_mpc:
                 optimizer = GJKOptimizer()
             else:
                 optimizer = PSDFOptimizer()
-            self._apply_param_overrides(
-                opt_param, self._get_config_block(config, optimizer_type), optimizer_type
-            )
+            self._apply_param_overrides(opt_param, overrides, optimizer_type)
             optimizer_name = optimizer_type
         elif optimizer_type == "dcbf":
             from control.dcbf_optimizer import NmpcDbcfOptimizer, NmpcDcbfOptimizerParam
@@ -1563,9 +1558,9 @@ class simulation_mpc:
                 elif (
                     hasattr(optimizer_obj, "update_obstacles")
                     and not getattr(optimizer_obj, "updates_obstacles_in_setup", False)
+                    and not getattr(controller._param, "static_obstacles", False)
                 ):
-                    # MPCC-family setup owns the full obstacle snapshot. Legacy
-                    # PSDF and GJK still rely on this control-loop update.
+                    # Dynamic scenes still require a snapshot before each solve.
                     optimizer_obj.update_obstacles(obstacles)
 
                 if not controller.use_debug:
@@ -1604,7 +1599,6 @@ class simulation_mpc:
                     path_s = progress_info.get("path_s", None)
                     predicted_s = progress_info.get("predicted_s", None)
 
-                # The returned solution may come from a successful backup solver.
                 solver_status = controller.get_last_solver_status_info().get("status_code")
 
                 planner_projected_s_raw = None
@@ -1627,7 +1621,6 @@ class simulation_mpc:
                     slice_end_idx = local_trajectory.get("slice_end_idx")
                     slice_n_segments = local_trajectory.get("n_segments")
 
-                # Always log for PSDF-family optimizers so MPCC can record path parameter s.
                 timestep = len(self.pose_sdf_data)
                 risk_margin_stage0 = None
                 risk_margin_5 = None
@@ -1748,6 +1741,15 @@ class simulation_mpc:
                 raise ValueError("environment must be a mapping")
             self._environment_config = copy.deepcopy(environment_config)
 
+        if env_type in CONNECTED_MAZES:
+            base = CONNECTED_MAZES[env_type]
+            return connect_courses(
+                base, *self._create_course(base, connected=True),
+                dummy_obstacles=self._environment_config.get("dummy_obstacles", 0),
+            )
+        return self._create_course(env_type)
+
+    def _create_course(self, env_type, *, connected=False):
         if env_type == "s_path":
             s = 1.0  # scale of environment
             start = np.array([0.3 * s, 0.2 * s, 0.0])
@@ -1840,8 +1842,8 @@ class simulation_mpc:
             return start, goal, grid, obstacles
 
 
-        elif env_type == "maze":
-            s = 0.15  # Straight corridor width; square turns retain extra clearance.
+        elif env_type == "maze_15":
+            s = MAZE_UNIT  # Straight corridor width; square turns retain extra clearance.
             start = np.array([0.5 * s, 5.3 * s, -math.pi / 2.0])
             goal = np.array([12.0 * s, 0.6 * s, 0.0])  # Add theta=0.0 for goal orientation
             bounds = ((0.0 * s, 0.0 * s), (13.0 * s, 6.0 * s))
@@ -1854,10 +1856,9 @@ class simulation_mpc:
             obstacles.append(RectangleRegion(3.0 * s, 6.0 * s, 5.0 * s, 6.0 * s))
             obstacles.append(RectangleRegion(6.0 * s, 7.0 * s, 4.0 * s, 6.0 * s))
             obstacles.append(RectangleRegion(4.0 * s, 5.0 * s, 0.0 * s, 4.0 * s))
-            obstacles.append(RectangleRegion(5.0 * s, 8.0 * s, 2.0 * s, 3.0 * s))
-            obstacles.append(RectangleRegion(5.0 * s, 9.0 * s, 0.0 * s, 2.0 * s))
-            obstacles.append(RectangleRegion(8.0 * s, 9.0 * s, 2.0 * s, 4.0 * s))
-            obstacles.append(RectangleRegion(9.0 * s, 12.0 * s, 3.0 * s, 4.0 * s))
+            # A horizontal seam at y=3 replaces four blocks with two.
+            obstacles.append(RectangleRegion(5.0 * s, 9.0 * s, 0.0 * s, 3.0 * s))
+            obstacles.append(RectangleRegion(8.0 * s, 12.0 * s, 3.0 * s, 4.0 * s))
             obstacles.append(RectangleRegion(11.0 * s, 12.0 * s, 4.0 * s, 5.0 * s))
             obstacles.append(RectangleRegion(7.0 * s, 10.0 * s, 5.0 * s, 6.0 * s))
             obstacles.append(RectangleRegion(9.0 * s, 11.0 * s, 0.0 * s, 3.0 * s))
@@ -1868,27 +1869,36 @@ class simulation_mpc:
             obstacles.append(RectangleRegion(13.0 * s, 14.0 * s, -1.0 * s, 7.0 * s))
             return start, goal, grid, obstacles
 
-        elif env_type == "oblique_maze":
-            s = 0.15  # scale of environment
+        elif env_type == "oblique_maze_15":
+            s = MAZE_UNIT
             start = np.array([1.0 * s, 1.5 * s, 0.0])
             goal = np.array([8.5 * s, 6.5 * s, math.pi / 4.0])  # Add theta=45° for interesting final orientation
             bounds = ((0.0 * s, 1.0 * s), (10.0 * s, 7.0 * s))
             cell_size = 0.2 * s
             grid = (bounds, cell_size)
             obstacles = []
-            # TODO: Overload the constructor of RectangleRegion()
             obstacles.append(RectangleRegion(-1.0 * s, 0.0 * s, 0.0 * s, 8.0 * s))
-            obstacles.append(RectangleRegion(0.0 * s, 10.0 * s, 0.0 * s, 1.0 * s))
-            obstacles.append(RectangleRegion(0.0 * s, 8.0 * s, 7.0 * s, 8.0 * s))
+            obstacles.append(RectangleRegion(0.0, 5 * s, 0.0, s))
+            obstacles.append(RectangleRegion(5 * s, 10 * s, 0.0, s))
+            # Keep the connecting gate in the three-course map. The standalone
+            # ceiling clears the rotated goal and shares the floor's midpoint.
+            ceiling = 7.0 if connected else 7.25
+            if connected:
+                obstacles.append(RectangleRegion(0.0, 8 * s, ceiling * s, 8 * s))
+            else:
+                obstacles.append(RectangleRegion(0.0, 5 * s, ceiling * s, 8 * s))
+                obstacles.append(RectangleRegion(5 * s, 10 * s, ceiling * s, 8 * s))
             obstacles.append(RectangleRegion(10.0 * s, 11.0 * s, 0.0 * s, 8.0 * s))
             obstacles.append(
                 PolytopeRegion.convex_hull(s * np.array([[0.0, 2.0], [1.25, 3.875], [2.875, 3.125], [2.5, 2.25]]))
             )
-            obstacles.append(PolytopeRegion.convex_hull(s * np.array([[1, 4.75], [0.0, 5.0], [0.875, 7], [1.875, 6.375]])))
+            obstacles.append(
+                PolytopeRegion.convex_hull(s * np.array([[1, 4.75], [0, 5], [0.875, ceiling], [1.875, 6.375]]))
+            )
             obstacles.append(
                 PolytopeRegion.convex_hull(s * np.array([[2.75, 1], [4.2, 3.25], [5.125, 3.75], [6.625, 2.5], [6.5, 1.0]]))
             )
-            obstacles.append(PolytopeRegion.convex_hull(s * np.array([[6.0, 7.0], [6, 6], [6.5, 7.0]])))
+            obstacles.append(PolytopeRegion.convex_hull(s * np.array([[6, ceiling], [6, 6], [6.5, ceiling]])))
             obstacles.append(
                 PolytopeRegion.convex_hull(
                     s * np.array([[2.375, 4.875], [2.875, 5.875], [4.5, 5.875], [4.75, 4], [3.375, 4]])

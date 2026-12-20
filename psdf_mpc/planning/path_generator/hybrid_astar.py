@@ -405,20 +405,14 @@ class HybridAStarSearch:
         return global_corners
 
     def _vehicle_obstacle_collision_improved(self, vehicle_corners: np.ndarray, obstacle) -> bool:
-        """
-        Improved collision detection using SAT-like approach
-        Check both: vehicle corners inside obstacle AND obstacle vertices inside vehicle
-        """
+        """Check whether either polygon contains a vertex of the other."""
         A, b = obstacle.get_convex_rep()
         b = b.reshape((len(b),))
 
-        # Method 1: Check if any vehicle corner is inside obstacle
         for corner in vehicle_corners:
             if all(A @ corner - b <= 1e-6):  # Small tolerance for numerical stability
                 return True
 
-        # Method 2: Check if any obstacle vertex is inside vehicle rectangle
-        # Get obstacle vertices (simplified - assumes rectangular obstacles)
         try:
             obstacle_vertices = self._get_obstacle_vertices(obstacle)
             if obstacle_vertices is not None:
@@ -426,7 +420,6 @@ class HybridAStarSearch:
                     if self._point_in_oriented_rectangle(vertex, vehicle_corners):
                         return True
         except:
-            # Fallback to original method if obstacle vertex extraction fails
             pass
 
         return False
@@ -478,17 +471,6 @@ class HybridAStarSearch:
                 return False
 
         return True
-
-    def _vehicle_obstacle_collision(self, corners: np.ndarray, obstacle) -> bool:
-        """Original collision detection method (kept as fallback)"""
-        A, b = obstacle.get_convex_rep()
-        b = b.reshape((len(b),))
-
-        # Check if any corner is inside obstacle
-        for corner in corners:
-            if all(A @ corner - b <= 0):
-                return True
-        return False
 
     def is_goal_reached(self, node: HybridNode, goal: HybridNode) -> bool:
         """Check if goal is reached within tolerance"""

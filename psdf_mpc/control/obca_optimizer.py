@@ -3,6 +3,7 @@ import time
 import casadi as ca
 import numpy as np
 
+from control import DEFAULT_Q_DIAG, DEFAULT_R_DIAG, DEFAULT_TERMINAL_WEIGHT
 from control.duality_optimizer_utils import (
     ReusableRegionDistanceQuery,
     freeze_value,
@@ -17,16 +18,15 @@ from models.geometry_utils import (
 class OBCAOptimizerParam:
     def __init__(self):
         self.horizon = 15
-        # Match the common weights in NmpcDcbfOptimizerParam.
-        self.mat_Q = np.diag([20.0, 20.0, 0.5])  # np.diag([100.0, 100.0, 1.0, 1.0])
-        self.mat_R = np.diag([5.0, 0.0])
-        self.mat_Rold = np.diag([10.0, 1.0]) * 0.0
-        self.mat_dR = np.diag([1.0, 1.0]) * 0.0
+        self.mat_Q = np.diag(DEFAULT_Q_DIAG)
+        self.mat_R = np.diag(DEFAULT_R_DIAG)
+        self.terminal_weight = DEFAULT_TERMINAL_WEIGHT
+        self.mat_Rold = np.zeros((2, 2))
+        self.mat_dR = np.zeros((2, 2))
         self.margin_dist = 0.001  # minimum safe distance to obstacles [m]
         self.safe_dist = 0.5
         self.use_obstacle_cutoff = True
         self.use_debug = True
-        self.terminal_weight = 2.0
         self.vmin, self.vmax = -0.6, 0.6
         self.omegamin, self.omegamax = -1.0, 1.0
 

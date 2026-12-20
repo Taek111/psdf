@@ -1,18 +1,18 @@
-# Each enabled planner runs each segment once by default.
-# Use [psdf, teb, rda] to compare all three with instrumented TEB and RDA installed.
-# Nominal poses; autorun adds Gaussian x/y/yaw noise before each trial reset.
+# Gazebo comparison requires instrumented TEB, RDA and CUDA PSDF.
 frame_id: map
 robot_model_name: scout
-planners: [psdf]
+planners: [teb, rda, psdf]
+initial_pose_stddev: [0.05, 0.05, 0.1]  # x [m], y [m], yaw [rad]
+initial_pose_seed: 20261219  # Same initial pose for each planner at a given segment and trial.
 poses:
   A: {x: 1.890, y: -0.0459, z: 0.01, yaw: -0.2}
   B: {x: 9.2848, y: -1.1449, z: 0.01, yaw: 0.0}
   C: {x: 14.8377, y: -0.333, z: 0.01, yaw: 0.0}
   D: {x: 27.436, y: -0.150, z: 0.01, yaw: 0.0}
 tasks:
-  - {name: A_to_B, start: A, goal: B, trials: 1}
-  - {name: B_to_C, start: B, goal: C, trials: 1}
-  - {name: C_to_D, start: C, goal: D, trials: 1}
+  - {name: A_to_B, start: A, goal: B, trials: 100}  # Broad Corridor
+  - {name: B_to_C, start: B, goal: C, trials: 100}  # Narrow Corridor
+  - {name: C_to_D, start: C, goal: D, trials: 100}  # Cluttered Obstacle Field
 limits:
   navigation_timeout_sec: 100.0  # ROS simulation time, excluding reset/startup
   wall_timeout_sec: 600.0       # wall-clock watchdog, not a navigation metric

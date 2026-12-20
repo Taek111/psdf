@@ -1,45 +1,48 @@
-"""MPC with exhaustive CPU GJK/EPA signed-distance queries."""
+"""MPC with batched CPU GJK/EPA signed-distance queries from Muli."""
 
 from __future__ import annotations
 
 from itertools import islice
-from math import cos, sin
 
 import casadi as ca
 import numpy as np
 
 from control.psdf_optimizer import PSDFOptimizer
-from models.gjk_epa import signed_distance
+from models.gjk_muli import DEFAULT_DTYPE, make_muli_scene
 
 
 class _GJKPoseDistance:
     """Provide the same first-order CasADi model as the PSDF query."""
 
     requires_external_shared_lib = False
+    backend = "muli_fp32"
     _EMPTY_DISTANCE = 1000.0  # Match the PSDF wrapper's empty-obstacle value.
 
     def __init__(self, robot_vertices: np.ndarray, max_edges: int, max_obstacles: int):
-        self._robot_vertices = robot_vertices.copy()
+        self._robot_vertices = np.array(robot_vertices, dtype=DEFAULT_DTYPE, copy=True)
         self._max_edges = max_edges
         self._max_obstacles = max_obstacles
-        self._polygons: tuple[np.ndarray, ...] = ()
+        self._scene = None
+        self.active_clusters = 0
         # [linearization pose (3), distance (1), pose gradient (3)]
         self._params = ca.MX.sym("gjk_pose_distance", 7)
 
+    @property
+    def has_obstacles(self) -> bool:
+        return self._scene is not None
+
     def update_obstacles(self, obstacles_geo) -> None:
-        polygons = tuple(
-            np.array(obstacle.get_ccw_vertices(), dtype=float, copy=True)
-            for obstacle in islice(obstacles_geo, self._max_obstacles)
-        )
-        for polygon in polygons:
+        polygons = []
+        for obstacle in islice(obstacles_geo, self._max_obstacles):
+            polygon = np.asarray(obstacle.get_ccw_vertices(), dtype=DEFAULT_DTYPE)
             if polygon.ndim != 2 or polygon.shape[1] != 2 or len(polygon) < 3:
                 raise ValueError("GJK/EPA requires obstacle polygons with at least three vertices")
             if len(polygon) > self._max_edges:
                 raise ValueError(f"Obstacle exceeds the edge limit ({self._max_edges})")
-            if not np.isfinite(polygon).all():
-                raise ValueError("Obstacle vertices must be finite")
-
-        self._polygons = polygons
+            polygons.append(polygon)
+        # Muli owns copies of the polygons and preserves their order for ties.
+        self._scene = make_muli_scene(self._robot_vertices, polygons) if polygons else None
+        self.active_clusters = len(polygons)
 
     def __call__(self, pose):
         return self._params[3] + ca.dot(self._params[4:], pose - self._params[:3])
@@ -54,29 +57,17 @@ class _GJKPoseDistance:
             raise ValueError("Expected finite poses with shape (3,) or (B, 3)")
         params = np.empty((len(rows), 7))
         params[:, :3] = rows
-        for i, pose in enumerate(rows):
-            params[i, 3], params[i, 4:] = self.query(pose)
+        if self._scene is None:
+            params[:, 3] = self._EMPTY_DISTANCE
+            params[:, 4:] = 0.0
+        else:
+            # Keep CasADi's nominal poses in FP64 and cast only the Muli batch.
+            params[:, 3], params[:, 4:] = self._scene.query(np.ascontiguousarray(rows, dtype=DEFAULT_DTYPE))
         return params[0] if poses.ndim == 1 else params
 
     def query(self, pose: np.ndarray) -> tuple[float, np.ndarray]:
-        if not self._polygons:
-            return self._EMPTY_DISTANCE, np.zeros(3)
-
-        origin = pose[:2]
-        c, s = cos(pose[2]), sin(pose[2])
-        world_vertices = self._robot_vertices @ np.array([[c, s], [-s, c]]) + origin
-
-        polygons = iter(self._polygons)
-        best_distance, best_normal, best_witness = signed_distance(world_vertices, next(polygons))
-        for polygon in polygons:
-            distance, normal, witness = signed_distance(world_vertices, polygon)
-            if distance < best_distance:
-                best_distance, best_normal, best_witness = distance, normal, witness
-
-        offset = best_witness - origin
-        # Project the witness velocity under unit yaw rate onto the normal.
-        yaw_gradient = best_normal[1] * offset[0] - best_normal[0] * offset[1]
-        return best_distance, np.array([best_normal[0], best_normal[1], yaw_gradient])
+        params = self.get_params(pose)
+        return float(params[3]), params[4:]
 
 
 class GJKOptimizer(PSDFOptimizer):
@@ -87,7 +78,7 @@ class GJKOptimizer(PSDFOptimizer):
 
     @property
     def _has_obstacles(self):
-        return bool(self.ped_model._polygons)
+        return self.ped_model.has_obstacles
 
     def create_model(self, param):
         model = super().create_model(param)
@@ -96,7 +87,7 @@ class GJKOptimizer(PSDFOptimizer):
 
     def initialize_distance_query(self, system, obstacles, E_max=100, K_max=20, device="cpu"):
         geometry = system._geometry._geometries[0]
-        vertices = np.asarray(geometry._region.get_ccw_vertices(), dtype=float)
+        vertices = np.asarray(geometry._region.get_ccw_vertices(), dtype=DEFAULT_DTYPE)
         if vertices.ndim != 2 or vertices.shape[1] != 2 or len(vertices) < 3:
             raise ValueError("GJK/EPA requires a robot footprint with at least three vertices")
         if not np.isfinite(vertices).all():

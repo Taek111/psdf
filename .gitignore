@@ -27,10 +27,17 @@ core.[0-9]*
 # Local results may contain absolute paths and run metadata
 data/
 /psdf_mpc/figures/
+/psdf_mpc/output/
 animations/
 benchmark_runs/
 experiments/
 results/
 *.csv
 *.npz
+!/psdf_mpc/benchmarks/trajectory_example/*/raw_trace.npz
 *.mp4
+
+# Local manuscript and agent instructions
+/manuscript.pdf
+/submission/RA-L/upload/manuscript.pdf
+/AGENTS.md

@@ -3,6 +3,7 @@ import time
 import casadi as ca
 import numpy as np
 
+from control import DEFAULT_Q_DIAG, DEFAULT_R_DIAG, DEFAULT_TERMINAL_WEIGHT
 from control.duality_optimizer_utils import (
     ReusableRegionDistanceQuery,
     freeze_value,
@@ -15,15 +16,14 @@ class NmpcDcbfOptimizerParam:
     def __init__(self):
         self.horizon = 15
         self.horizon_dcbf = 10
-        # Match the tracking and input weights in PSDFOptimizerParam.
-        self.mat_Q = np.diag([20.0, 20.0, 0.5])  # np.diag([100.0, 100.0, 1.0, 1.0])
-        self.mat_R = np.diag([5.0, 0.0])
-        self.mat_Rold = np.diag([10.0, 1.0]) * 0.0
-        self.mat_dR = np.diag([1.0, 1.0]) * 0.0
-        self.gamma = 0.8  # 0.8
+        self.mat_Q = np.diag(DEFAULT_Q_DIAG)
+        self.mat_R = np.diag(DEFAULT_R_DIAG)
+        self.terminal_weight = DEFAULT_TERMINAL_WEIGHT
+        self.mat_Rold = np.zeros((2, 2))
+        self.mat_dR = np.zeros((2, 2))
+        self.gamma = 0.8
         self.pomega = 2.0
         self.margin_dist = 0.001  # minimum safe distance to obstacles [m]
-        self.terminal_weight = 2.0  # 10.0
         self.vmin, self.vmax = -0.6, 0.6
         self.omegamin, self.omegamax = -1.0, 1.0
         self.safe_dist = 0.5
@@ -179,14 +179,13 @@ class NmpcDbcfOptimizer:
         robot_components = system._geometry.equiv_rep()
         selected_pairs = []
         for obstacle_index, obs_geo in enumerate(obstacles_geo):
-            for robot_index, robot_comp in enumerate(robot_components):
+            for robot_comp in robot_components:
                 if not isinstance(robot_comp, ConvexRegion2D):
                     raise NotImplementedError()
                 pair = self._measure_pair(robot_comp, obs_geo)
                 if cutoff is not None and pair["cbf_curr"] > cutoff:
                     continue
                 pair["obstacle_index"] = obstacle_index
-                pair["robot_index"] = robot_index
                 selected_pairs.append(pair)
         self.active_obstacle_count = len({pair["obstacle_index"] for pair in selected_pairs})
         self.active_constraint_pair_count = len(selected_pairs)
@@ -203,7 +202,7 @@ class NmpcDbcfOptimizer:
         # duality-cbf constraints
         lamb = self.opti.variable(mat_A.shape[0], param.horizon_dcbf)
         mu = self.opti.variable(robot_G.shape[0], param.horizon_dcbf)
-        omega = self.opti.variable(param.horizon_dcbf, 1)  # Fixed dimension
+        omega = self.opti.variable(param.horizon_dcbf, 1)
         binding = {"cbf_curr": cbf_curr, "lamb": lamb, "mu": mu, "omega": omega}
         self._pair_bindings.append(binding)
         for i in range(param.horizon_dcbf):
@@ -211,14 +210,14 @@ class NmpcDbcfOptimizer:
                 [
                     ca.vcat(
                         [
-                            ca.cos(self.variables["x"][2, i + 1]),  # Changed from index 3 to 2
-                            ca.sin(self.variables["x"][2, i + 1]),  # Changed from index 3 to 2
+                            ca.cos(self.variables["x"][2, i + 1]),
+                            ca.sin(self.variables["x"][2, i + 1]),
                         ]
                     ),
                     ca.vcat(
                         [
-                            -ca.sin(self.variables["x"][2, i + 1]),  # Changed from index 3 to 2
-                            ca.cos(self.variables["x"][2, i + 1]),  # Changed from index 3 to 2
+                            -ca.sin(self.variables["x"][2, i + 1]),
+                            ca.cos(self.variables["x"][2, i + 1]),
                         ]
                     ),
                 ]

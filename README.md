@@ -4,90 +4,102 @@ This repository contains the experimental code for the paper, covering planar na
 
 ## Setup
 
-Use Ubuntu 20.04, Python 3.10 and [PyTorch 2.4.1](https://docs.pytorch.org/get-started/previous-versions/) with CUDA support.
-Install [acados](https://docs.acados.org/installation/) (revision `ca2ff5047`) and its [Python interface](https://docs.acados.org/python_interface/index.html).
-From the repository root, adjust the acados path and install the remaining dependencies.
+Use Ubuntu 20.04 and Python 3.10 with [acados](https://docs.acados.org/installation/) and its [Python interface](https://docs.acados.org/python_interface/index.html).
+
+**Recommended for GPU runs** — [CUDA Toolkit 11.8](https://developer.nvidia.com/cuda-11-8-0-download-archive) and [PyTorch 2.4.1 (cu118)](https://docs.pytorch.org/get-started/previous-versions/#v241).
 
 ```bash
 export ACADOS_SOURCE_DIR="$HOME/acados"
 export LD_LIBRARY_PATH="$ACADOS_SOURCE_DIR/lib:${LD_LIBRARY_PATH:-}"
+python -m pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cu118
 python -m pip install -r requirements.txt
 ```
 
 ## 1. Planar Navigation
 
-![PSDF-MPC trajectories in (a) Maze and (b) Oblique Maze](psdf_mpc/assets/figures/maze.png)
+![PSDF-MPC trajectories in Maze-50, Maze-15, and Oblique-Maze-15](psdf_mpc/assets/figures/maze.png)
 
-Run PSDF-MPC on both [maps](psdf_mpc/config/config_benchmark.yaml), or use `--single` to select one configuration.
+Run PSDF-MPC on the [default maps](psdf_mpc/config/config_benchmark.yaml) (`maze_15` and `oblique_maze_15`) or use `--single` to choose a configuration.
 
 ```bash
+# Default maps
 python psdf_mpc/test_nmpc.py --device cuda
 
+# Oblique-Maze-15 with a pentagonal footprint
 python psdf_mpc/test_nmpc.py --single --device cuda \
-  --optimizer-type psdf --maze-type oblique_maze --robot-shape rectangle
+  --optimizer-type psdf --maze-type oblique_maze_15 --robot-shape pentagon
 ```
 
-| Setting | Option for `--single` | Choices |
-| --- | --- | --- |
-| Controller | `--optimizer-type` | `psdf`, `gjk`, `obca`, `dcbf` |
-| Map | `--maze-type` | `maze`, `oblique_maze`, `straight_corridor`, `s_path`, `parking` |
-| Footprint | `--robot-shape` | `rectangle`, `triangle`, `pentagon` |
+| Option | Choices |
+| --- | --- |
+| `--optimizer-type` | `psdf`, `gjk`, `obca`, `dcbf` |
+| `--maze-type` | `maze_15`, `maze_50`, `oblique_maze_15`, `oblique_maze_50`, `straight_corridor`, `s_path`, `parking` |
+| `--robot-shape` | `rectangle`, `triangle`, `pentagon` |
 
-Single-run video export requires FFmpeg. Results are saved in `psdf_mpc/data/trials_<timestamp>/summary.csv`.
+With `--device cpu`, PSDF uses the [native CPU extension](psdf_mpc/benchmarks/psdf_cpu/README.md) when available and falls back to PyTorch. For GJK-EPA, [build the required Muli extension](psdf_mpc/benchmarks/gjk_muli/README.md).
 
 ## 2. ROS Simulation
 
-Install ROS Noetic and `laser_line_extraction`. Add the simulator dependencies listed below, then build from the repository root.
+### External dependencies
+
+On Ubuntu 20.04, run `rosdep update --rosdistro=noetic` once for ROS Noetic. Then install the [ROS dependencies](psdf_ros/package.xml) from the repository root.
 
 ```bash
-source /opt/ros/noetic/setup.bash
-mkdir -p ~/psdf_ws/src
-ln -s "$PWD/psdf_ros" ~/psdf_ws/src/psdf_ros
-cd ~/psdf_ws
-rosdep install --from-paths src --ignore-src --rosdistro=noetic --skip-keys=scout_gazebo_sim -y
-catkin_make -DPYTHON_EXECUTABLE="$(command -v python)"
+rosdep install --from-paths psdf_ros --ignore-src --rosdistro=noetic --skip-keys="laser_line_extraction scout_gazebo_sim" -y
 ```
 
-Run `source ~/psdf_ws/devel/setup.bash` in each ROS terminal.
+| Experiment | Additional packages |
+| --- | --- |
+| Both simulators | [laser_line_extraction](https://github.com/kam3k/laser_line_extraction) |
+| Scout Mini in Gazebo | [scout_description, scout_control, scout_gazebo_sim](https://github.com/agilexrobotics/ugv_gazebo_sim/tree/master/scout) |
+| Scout Mini with RDA | [RDA-planner](https://github.com/hanruihua/RDA-planner), [rda_ros](https://github.com/hanruihua/rda_ros) |
+| CARLA parking | [CARLA 0.9.15](https://github.com/carla-simulator/carla/releases/tag/0.9.15), [Python API](https://pypi.org/project/carla/0.9.15/), [carla_ros_bridge, carla_spawn_objects](https://github.com/carla-simulator/ros-bridge) |
+| [CARLA global planner](psdf_ros/launch/carla/carla_navigation.launch) | `hybrid_a_star/HybridAstarGlobalPlanner` |
 
 ### Scout Mini Navigation in Gazebo
 
 ![Scout Mini navigating two corridors and a cluttered obstacle field](psdf_ros/assets/figures/narrow_corridor.png)
 
-Install Gazebo Classic and the [Scout Mini simulation packages](https://github.com/agilexrobotics/ugv_gazebo_sim) with `spawn_scout_mini.launch`. Start Gazebo first. Once the Scout has spawned, start navigation in a second terminal.
+Start Gazebo in the first terminal.
 
 ```bash
-# Terminal 1
 roslaunch psdf_ros scout_gazebo.launch
-
-# Terminal 2 — choose one local planner
-roslaunch psdf_ros experiment_navigation.launch planner:=psdf  # default
-roslaunch psdf_ros experiment_navigation.launch planner:=teb
-roslaunch psdf_ros experiment_navigation.launch planner:=rda
 ```
 
-Select a goal with **2D Nav Goal** in RViz. To switch planners, stop navigation with Ctrl+C in Terminal 2 and keep Gazebo running.
-
-**Automated trials** use the `planners` list in [experiment_tasks.yaml](psdf_ros/config/scout/experiment_tasks.yaml). The default is `[psdf]`. To compare all three, set `planners: [psdf, teb, rda]` and run this in Terminal 2 after stopping manual navigation.
+Once the Scout spawns, run one of the following commands in a second terminal. For manual navigation, choose `psdf` (default), `psdf_cpu`, `gjk_epa_cpu`, `teb`, or `rda`.
 
 ```bash
+# Manual navigation
+roslaunch psdf_ros experiment_navigation.launch planner:=psdf
+
+# Full comparison
 roslaunch psdf_ros experiment_navigation.launch autorun:=true
+
+# One PSDF trial per segment
+roslaunch psdf_ros experiment_navigation.launch autorun:=true 'planners:=[psdf]' trials:=1
+
+# One trial per segment and MPC backend
+roslaunch psdf_ros experiment_navigation.launch autorun:=true \
+  'planners:=[psdf, psdf_cpu, gjk_epa_cpu]' trials:=1
 ```
 
-TEB and RDA require their respective packages and `costmap_converter`. Automated TEB trials also require solver timing instrumentation.
-Results are saved in `psdf_ros/experiments/<session>/summary.csv`.
+Automated runs save results in `psdf_ros/experiments/<session>/summary.csv`.
 
 ### Autonomous Parking in CARLA
 
 ![Autonomous parking in CARLA with vehicle views and obstacle maps](psdf_ros/assets/figures/autonomous_parking.png)
 
-Use a matching CARLA server and Python API with `Town04_Opt`, the [ROS 1 bridge](https://carla.readthedocs.io/projects/ros-bridge/en/latest/ros_installation_ros1/), `ackermann_msgs` and the external `hybrid_a_star/HybridAstarGlobalPlanner` plugin.
-
-In separate terminals, start the server, launch the simulation, then start navigation.
+Run each command in a separate terminal, in order.
 
 ```bash
 ./CarlaUE4.sh  # From the CARLA installation directory
+```
+
+```bash
 roslaunch psdf_ros carla_simulation.launch
+```
+
+```bash
 roslaunch psdf_ros carla_navigation.launch
 ```
 

@@ -6,6 +6,7 @@ import datetime
 import json
 import math
 import os
+import random
 import re
 import threading
 import time
@@ -28,9 +29,11 @@ from std_srvs.srv import Trigger, TriggerResponse
 from tf.transformations import euler_from_quaternion, quaternion_from_euler
 
 from psdf_ros.core.experiment import (
-    ProgressWindow, describe, perturb_initial_pose, summarize, validate_config,
+    PSDF_SERVICE_PLANNERS, ProgressWindow, controller_metrics, describe,
+    perturb_initial_pose, summarize, validate_config,
 )
 from psdf_ros.core.experiment_reset import ExperimentReset
+from psdf_ros.msg import ControllerTiming
 
 
 class ExperimentRunner:
@@ -40,6 +43,8 @@ class ExperimentRunner:
         self.config_path = rospy.get_param("~experiment_config")
         with open(self.config_path, encoding="utf-8") as handle:
             config = yaml.safe_load(handle)
+        if rospy.has_param("~planners"):
+            config["planners"] = rospy.get_param("~planners")
         if rospy.has_param("~initial_pose_stddev"):
             config["initial_pose_stddev"] = rospy.get_param("~initial_pose_stddev")
         self.config = validate_config(config, trials_override=rospy.get_param("~trials", 0))
@@ -71,6 +76,7 @@ class ExperimentRunner:
         shutil.copytree(self.config_dir, os.path.join(self.output_dir, "planner_configs"))
         self.results = []
         self.solver_samples = []
+        self.controller_samples = []
         self.lock = threading.RLock()
         self.pose = None
         self.odom = None
@@ -85,9 +91,11 @@ class ExperimentRunner:
         self.active_run = ""
         self.active_planner = ""
         self.active_samples = []
+        self.active_controller_samples = []
         self.failure_streak = 0
         self.max_failure_streak = 0
         self.timing_error = ""
+        self.controller_timing_error = ""
         self.goal_stamp = 0.0
         self.goal_end_stamp = None
         self.child = None
@@ -106,6 +114,9 @@ class ExperimentRunner:
         rospy.Subscriber("/line_segments", LineSegmentList, self.line_callback, queue_size=1)
         self.timing_sub = rospy.Subscriber("/experiment/solver_stats", DiagnosticArray,
                                            self.timing_callback, queue_size=1000)
+        self.controller_timing_sub = rospy.Subscriber(
+            "/experiment/controller_stats", ControllerTiming,
+            self.controller_timing_callback, queue_size=1000)
         for planner, topic in (("teb", "/move_base/TebLocalPlannerROS/obstacles"),
                                ("rda", "/experiment/rda_obstacles")):
             if planner not in self.config["planners"]:
@@ -201,11 +212,37 @@ class ExperimentRunner:
             self.last_command_magnitude = 0.0
             self.velocity_pub.publish(Twist())
 
+    def in_goal_window(self, stamp):
+        return (self.collecting and stamp >= self.goal_stamp
+                and (self.goal_end_stamp is None or stamp <= self.goal_end_stamp))
+
+    def controller_timing_callback(self, message):
+        """Collect full calls separately from solver diagnostics and failure streaks."""
+        with self.lock:
+            stamp = message.header.stamp.to_sec()
+            if (not self.in_goal_window(stamp) or message.run_id != self.active_run
+                    or message.planner != self.active_planner):
+                return
+            duration = message.wall_duration.to_sec()
+            if not math.isfinite(duration) or duration < 0:
+                self.controller_timing_error = "Invalid controller duration"
+                return
+            # Each trial starts a fresh plugin and dispatches exactly one goal.
+            expected = len(self.active_controller_samples) + 1
+            if message.call_index != expected and not self.controller_timing_error:
+                self.controller_timing_error = "Expected controller call {}, received {}".format(
+                    expected, message.call_index)
+            self.active_controller_samples.append({
+                "run_id": self.active_run, "planner": self.active_planner,
+                "call_index": message.call_index, "ros_stamp": stamp,
+                "duration_sec": duration, "returned_ok": message.returned_ok,
+                "scope": "computeVelocityCommands",
+            })
+
     def timing_callback(self, message):
         with self.lock:
             stamp = message.header.stamp.to_sec()
-            if (not self.collecting or stamp < self.goal_stamp
-                    or (self.goal_end_stamp is not None and stamp > self.goal_end_stamp)):
+            if not self.in_goal_window(stamp):
                 return
             for status in message.status:
                 if status.name != self.active_planner or status.hardware_id != self.active_run:
@@ -215,6 +252,16 @@ class ExperimentRunner:
                     duration = float(values["duration_sec"])
                     if not math.isfinite(duration) or duration < 0:
                         raise ValueError("invalid solver duration")
+                    query_sec = None
+                    if "query_sec" in values:
+                        query_sec = float(values["query_sec"])
+                        if not math.isfinite(query_sec) or not 0 <= query_sec <= duration:
+                            raise ValueError("invalid query duration")
+                    active_clusters = None
+                    if "active_clusters" in values:
+                        active_clusters = int(values["active_clusters"])
+                        if active_clusters < 0:
+                            raise ValueError("invalid active cluster count")
                     if (self.active_planner == "teb"
                             and values.get("success_scope") != "computeVelocityCommands"):
                         raise ValueError("TEB timing instrumentation is outdated; rebuild teb_local_planner")
@@ -230,6 +277,7 @@ class ExperimentRunner:
                     "duration_sec": duration, "solver_success": success,
                     "scope": status.message,
                     "success_scope": values.get("success_scope", status.message),
+                    "active_clusters": active_clusters, "query_sec": query_sec,
                 })
 
     def finish_timing(self, end_stamp):
@@ -268,7 +316,7 @@ class ExperimentRunner:
             handle.write("\n")
 
     def write_summary(self):
-        rows = summarize(self.results, self.solver_samples)
+        rows = summarize(self.results, self.solver_samples, self.controller_samples)
         if not rows:
             return
         path = os.path.join(self.output_dir, "summary.csv")
@@ -298,6 +346,9 @@ class ExperimentRunner:
                 "odom_topic:=" + self.odom_topic,
                 "goal_xy_tolerance:=" + str(self.limits["goal_xy_tolerance"]),
                 "goal_yaw_tolerance:=" + str(self.limits["goal_yaw_tolerance"])]
+        # The Gazebo comparison requires GPU PSDF even if the general planner allows fallback.
+        if planner == "psdf" and {"teb", "rda"}.issubset(self.config["planners"]):
+            args.append("psdf_backend:=cuda")
         launch_file = os.path.join(self.package_path, "launch/scout/experiment_navigation.launch")
         self.child = roslaunch.parent.ROSLaunchParent(self.launch_uuid, [(launch_file, args)])
         self.child.start(auto_terminate=False)
@@ -312,14 +363,18 @@ class ExperimentRunner:
         threading.Thread(target=wait_for_action, daemon=True).start()
         timeout = self.limits["startup_timeout_sec"]
         self.wait_until(ready.is_set, timeout, "move_base action server")
-        if planner != "teb":
-            rospy.wait_for_service("/psdf_mpc" if planner == "psdf" else "/rda_mpc", timeout=timeout)
+        if planner in PSDF_SERVICE_PLANNERS:
+            rospy.wait_for_service("/psdf_mpc", timeout=timeout)
+        elif planner == "rda":
+            rospy.wait_for_service("/rda_mpc", timeout=timeout)
         self.wait_until(lambda: self.timing_sub.get_num_connections() > 0, timeout,
                         "solver timing publisher (rebuild instrumented TEB if missing)")
+        self.wait_until(lambda: self.controller_timing_sub.get_num_connections() > 0, timeout,
+                        "computeVelocityCommands timing publisher")
         # Wait for fresh obstacle data after all planner subscribers are ready.
         now = time.monotonic()
         self.wait_until(lambda: self.scan_received > now, 10.0, "fresh laser scan")
-        if planner == "psdf":
+        if planner in PSDF_SERVICE_PLANNERS:
             self.wait_until(lambda: self.line_received > now, 10.0, "PSDF line segments")
         else:
             self.wait_until(lambda: self.obstacles_received[planner] > now, 10.0,
@@ -406,6 +461,8 @@ class ExperimentRunner:
                 failed = self.failure_streak >= self.limits["solver_failure_limit"]
                 if self.timing_error:
                     return "error", "invalid_solver_timing"
+                if self.controller_timing_error:
+                    return "error", "invalid_controller_timing"
                 odom = self.odom
                 command_magnitude = (self.last_command_magnitude
                                      if now_wall - self.last_command_wall <= 0.5 else 0.0)
@@ -436,8 +493,11 @@ class ExperimentRunner:
 
     def run_trial(self, planner, task, trial):
         run_id = "{}_{}_{}_{:03d}".format(self.session, planner, task["name"], trial)
+        # A fixed seed pairs the reset errors across planners and separate runs.
+        seed = self.config.get("initial_pose_seed")
+        rng = random.Random(f"{seed}/{task['name']}/{trial}") if seed is not None else None
         initial_pose = perturb_initial_pose(self.config["poses"][task["start"]],
-                                            self.config["initial_pose_stddev"])
+                                            self.config["initial_pose_stddev"], rng)
         row = dict(run_id=run_id, planner=planner, task=task["name"], trial=trial,
                    start_pose=task["start"], goal_pose=task["goal"], result="error", reason="startup_failed",
                    initial_pose_x=initial_pose["x"], initial_pose_y=initial_pose["y"],
@@ -448,6 +508,8 @@ class ExperimentRunner:
                    started_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                    ended_utc="", move_base_state=None,
                    navigation_time_sec=None, navigation_wall_time_sec=None,
+                   controller_returned_false_count=0,
+                   **controller_metrics([]),
                    solver_sample_count=0, solver_failure_count=0, solver_time_mean_sec=None,
                    solver_time_p95_sec=None, solver_time_stddev_sec=None, solver_time_max_sec=None,
                    max_solver_failure_streak=0)
@@ -458,8 +520,10 @@ class ExperimentRunner:
             with self.lock:
                 self.active_run, self.active_planner = run_id, planner
                 self.active_samples = []
+                self.active_controller_samples = []
                 self.failure_streak = self.max_failure_streak = 0
                 self.timing_error = ""
+                self.controller_timing_error = ""
                 self.goal_end_stamp = None
             self.resetter.reset(initial_pose)
             row["reset_ok"] = True
@@ -496,10 +560,15 @@ class ExperimentRunner:
             self.finish_timing(end_ros)
             with self.lock:
                 samples = list(self.active_samples) if self.active_run == run_id else []
+                calls = list(self.active_controller_samples) if self.active_run == run_id else []
                 row["max_solver_failure_streak"] = self.max_failure_streak
-                row["detail"] = self.timing_error
+                row["detail"] = self.timing_error or self.controller_timing_error
                 if self.timing_error:
                     row["result"], row["reason"] = "error", "invalid_solver_timing"
+                elif self.controller_timing_error:
+                    row["result"], row["reason"] = "error", "invalid_controller_timing"
+                elif row["result"] == "success" and not calls:
+                    row["result"], row["reason"] = "error", "missing_controller_samples"
                 elif row["result"] == "success" and not samples:
                     row["result"], row["reason"] = "error", "missing_solver_samples"
             # Always stop controllers before disk I/O or the next model reset.
@@ -509,6 +578,8 @@ class ExperimentRunner:
                 row["cleanup_error"] = str(exc)
                 row["result"], row["reason"] = "error", "controller_shutdown_failed"
             durations = describe([sample["duration_sec"] for sample in samples])
+            row.update(controller_metrics(call["duration_sec"] for call in calls))
+            row["controller_returned_false_count"] = sum(not call["returned_ok"] for call in calls)
             row.update(solver_sample_count=durations["count"],
                        solver_failure_count=sum(not sample["solver_success"] for sample in samples),
                        solver_time_mean_sec=durations["mean"],
@@ -517,9 +588,11 @@ class ExperimentRunner:
                        solver_time_max_sec=durations["max"])
             row["success"] = int(row["result"] == "success")
             row["ended_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            self.append_csv("controller_calls.csv", calls)
             self.append_csv("solver_calls.csv", samples)
             self.append_csv("trials.csv", [row])
             self.results.append(row)
+            self.controller_samples.extend(calls)
             self.solver_samples.extend(samples)
             self.write_summary()
             self.event("trial_end", **row)

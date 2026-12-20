@@ -26,7 +26,9 @@ benchmark_logging:
   enabled: true
 psdf:
   device: cpu
+  backend: auto  # Prefer the native backend and fall back to PyTorch.
   use_cuda_graph: false
+  use_persistent_cuda: true  # Eligible static mazes with --device cuda.
   use_debug: false
 gjk:
   use_debug: false
@@ -35,5 +37,5 @@ obca:
 dcbf:
   use_debug: false
 test_configs:
-  - {maze_type: maze, robot_shape: rectangle, optimizer_type: psdf}
-  - {maze_type: oblique_maze, robot_shape: rectangle, optimizer_type: psdf}
+  - {maze_type: maze_15, robot_shape: rectangle, optimizer_type: psdf}
+  - {maze_type: oblique_maze_15, robot_shape: rectangle, optimizer_type: psdf}

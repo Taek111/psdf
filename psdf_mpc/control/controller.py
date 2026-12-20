@@ -3,7 +3,6 @@ class BaseController:
         self._optimizer = optimizer
         self._param = opt_param
         self._opt_sol = None
-        self._is_setup = False
         self._last_solver_status_info = {
             "raw_status": None,
             "status_code": None,
@@ -12,7 +11,6 @@ class BaseController:
 
     @property
     def use_debug(self):
-        # Optimizers outside the MPCC family retain their existing logging.
         return bool(getattr(self._param, "use_debug", True))
 
     @staticmethod
@@ -89,11 +87,6 @@ class BaseController:
 
     def get_last_solver_status_info(self):
         return dict(self._last_solver_status_info)
-
-    def _setup_optimizer_once(self, system, local_trajectory, obstacles):
-        if not self._is_setup:
-            self._optimizer.setup(self._param, system, local_trajectory, obstacles)
-            self._is_setup = True
 
     def generate_control_input(self, system, global_path, local_trajectory, obstacles):
         self._optimizer.setup(self._param, system, local_trajectory, obstacles)

@@ -20,13 +20,10 @@ PSDFLocalPlanner::PSDFLocalPlanner() : initialized_(false), goal_reached_(false)
 void PSDFLocalPlanner::initialize(std::string name, tf2_ros::Buffer* tf, costmap_2d::Costmap2DROS* costmap_ros) {
   if (initialized_) return;
 
-  name_ = name;
   tf_ = tf;
   costmap_ros_ = costmap_ros;
 
   ros::NodeHandle private_nh("~/" + name);
-
-  // Load parameters
   private_nh.param("psdf_mpc_service", service_name_, service_name_);
   private_nh.param("odom_topic", odom_topic_, odom_topic_);
   private_nh.param("goal_tolerance_xy", goal_tolerance_xy_, goal_tolerance_xy_);
@@ -63,7 +60,6 @@ bool PSDFLocalPlanner::setPlan(const std::vector<geometry_msgs::PoseStamped>& or
   }
 
   global_plan_ = orig_global_plan;
-  last_set_plan_time_ = ros::Time::now();
   goal_reached_ = false;
 
   if (global_plan_.empty()) {
@@ -110,7 +106,6 @@ bool PSDFLocalPlanner::computeVelocityCommands(geometry_msgs::Twist& cmd_vel) {
     return false;
   }
 
-  // Get current robot pose
   geometry_msgs::PoseStamped current_pose;
   if (!getRobotPose(current_pose)) {
     ROS_ERROR_THROTTLE(1.0, "PSDFLocalPlanner: failed to get robot pose");
@@ -118,7 +113,6 @@ bool PSDFLocalPlanner::computeVelocityCommands(geometry_msgs::Twist& cmd_vel) {
     return false;
   }
 
-  // Check if goal is reached
   if (isGoalReached()) {
     ROS_INFO("PSDFLocalPlanner: goal reached, stopping");
     cmd_vel = geometry_msgs::Twist();
@@ -128,7 +122,6 @@ bool PSDFLocalPlanner::computeVelocityCommands(geometry_msgs::Twist& cmd_vel) {
   // Get current velocity (from odometry if available)
   geometry_msgs::Twist current_vel = current_vel_;
 
-  // Prepare service request
   psdf_ros::PsdfMpc srv;
   srv.request.current_pose = current_pose;
   srv.request.current_velocity = current_vel;
@@ -202,7 +195,6 @@ bool PSDFLocalPlanner::isGoalReached() {
     return false;
   }
 
-  // Get current robot pose
   geometry_msgs::PoseStamped current_pose;
   if (!getRobotPose(current_pose)) {
     return false;
@@ -221,17 +213,14 @@ bool PSDFLocalPlanner::isGoalReached() {
     return false;
   }
 
-  // Calculate distance to goal
   double dx = current_pose.pose.position.x - goal_transformed.pose.position.x;
   double dy = current_pose.pose.position.y - goal_transformed.pose.position.y;
   double distance = sqrt(dx*dx + dy*dy);
 
-  // Calculate yaw difference
   double current_yaw = tf2::getYaw(current_pose.pose.orientation);
   double goal_yaw = tf2::getYaw(goal_transformed.pose.orientation);
   double yaw_diff = angles::shortest_angular_distance(current_yaw, goal_yaw);
 
-  // Check if within tolerance
   bool xy_reached = distance <= goal_tolerance_xy_;
   bool yaw_reached = fabs(yaw_diff) <= goal_tolerance_yaw_;
 

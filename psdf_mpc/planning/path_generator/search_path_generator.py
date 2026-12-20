@@ -103,7 +103,7 @@ class HybridAStarPathGenerator:
         Args:
             grid: tuple of (bounds, cell_size) where bounds = ((x_min, y_min), (x_max, y_max))
             quad: not used in Hybrid A* (kept for interface compatibility)
-            margin: safety margin for collision checking
+            margin: stored for compatibility but unused by Hybrid A* search
             vehicle_length: vehicle length (wheelbase) in meters
             vehicle_width: vehicle width in meters
             xy_resolution: spatial discretization resolution
